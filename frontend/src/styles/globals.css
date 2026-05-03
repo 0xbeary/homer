@@ -150,6 +150,39 @@ body {
     color: #c8b87a;
 }
 
+.dice-legend {
+    list-style: none;
+    margin: 0;
+    padding: 8px 12px;
+    background: rgba(0, 0, 0, 0.4);
+    border: 1px solid #2a2a3a;
+    border-radius: 3px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 0.85rem;
+    color: #999;
+}
+.dice-legend li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.dice-legend .tier {
+    display: inline-block;
+    min-width: 3.5ch;
+    padding: 2px 6px;
+    text-align: center;
+    font-weight: bold;
+    border-radius: 2px;
+    font-family: "Courier New", Courier, monospace;
+}
+.dice-legend .tier.crit   { background: rgba(255, 215, 0, 0.15); color: #ffd700; border: 1px solid #ffd700; }
+.dice-legend .tier.strong { background: rgba(76, 175, 80, 0.12); color: #6abf6e; border: 1px solid #4caf50; }
+.dice-legend .tier.decent { background: rgba(200, 184, 122, 0.10); color: #c8b87a; border: 1px solid #8a7a4a; }
+.dice-legend .tier.weak   { background: rgba(120, 120, 120, 0.10); color: #888; border: 1px solid #555; }
+.dice-legend .tier.fumble { background: rgba(204, 51, 51, 0.15); color: #cc3333; border: 1px solid #cc3333; }
+
 .dice-panel-controls {
     display: flex;
     gap: 8px;

@@ -19,10 +19,11 @@ interface DiceRollResult {
 	isFumble: boolean;
 }
 
-const ATTACK_KEYWORDS = ['attack', 'strike', 'stab', 'slash', 'hit', 'fight', 'swing', 'cast', 'shoot', 'fire', 'throw', 'charge', 'smite', 'kill'];
-const isAttackIntent = (s: string) => ATTACK_KEYWORDS.some(kw => s.toLowerCase().includes(kw));
+// Trigger dice prompt on any combat / contested-action intent. Verb-first or keyword anywhere.
+const ATTACK_PATTERN = /\b(attack|strike|stab|slash|hit|fight|swing|swipe|slay|kill|cast|shoot|fire|throw|hurl|charge|smite|punch|kick|bash|smash|chop|impale|pierce|tackle|grapple|shove|push|sneak|hide|dodge|parry|block|disarm|intimidate|persuade|deceive|investigate|search|perceive|spot|listen)\b/i;
+const isAttackIntent = (s: string) => ATTACK_PATTERN.test(s);
 
-type RollPhase = 'idle' | 'awaiting' | 'confirmed';
+type RollPhase = 'idle' | 'awaiting';
 
 function App() {
 	const phaserRef = useRef<IRefPhaserGame | null>(null);
@@ -33,7 +34,6 @@ function App() {
 	const [lastRoll, setLastRoll] = useState<DiceRollResult | null>(null);
 	const [rollPhase, setRollPhase] = useState<RollPhase>('idle');
 	const [pendingInput, setPendingInput] = useState('');
-	const [rolledD20, setRolledD20] = useState<number | null>(null);
 
 	useEffect(() => {
 		if (!lastRoll) return;
@@ -85,7 +85,6 @@ function App() {
 		if (!trimmed || loading || rollPhase !== 'idle') return;
 		if (isAttackIntent(trimmed)) {
 			setPendingInput(trimmed);
-			setRolledD20(null);
 			setRollPhase('awaiting');
 			setInputVal('');
 		} else {
@@ -95,32 +94,23 @@ function App() {
 		}
 	}, [inputVal, loading, rollPhase, callTurn]);
 
-	// Step 2: player clicks Roll
+	// Step 2: roll — commits immediately, no confirm step
 	const handleRoll = useCallback(() => {
 		const result = Math.floor(Math.random() * 20) + 1;
-		setRolledD20(result);
-		setRollPhase('confirmed');
-	}, []);
-
-	// Step 3: player confirms and sends
-	const handleConfirmRoll = useCallback(() => {
-		if (rolledD20 === null) return;
-		EventBus.emit('system-msg', `> ${pendingInput}`);
-		const isCrit = rolledD20 === 20;
-		const isFumble = rolledD20 === 1;
+		const isCrit = result === 20;
+		const isFumble = result === 1;
 		const tag = isCrit ? ' ✦ CRITICAL HIT!' : isFumble ? ' ✦ FUMBLE!' : '';
-		EventBus.emit('system-msg', `🎲 1d20 → ${rolledD20}${tag}`);
-		setLastRoll({ expression: '1d20', result: rolledD20, isCrit, isFumble });
-		callTurn(pendingInput, rolledD20);
+		EventBus.emit('system-msg', `> ${pendingInput}`);
+		EventBus.emit('system-msg', `🎲 1d20 → ${result}${tag}`);
+		setLastRoll({ expression: '1d20', result, isCrit, isFumble });
+		callTurn(pendingInput, result);
 		setRollPhase('idle');
 		setPendingInput('');
-		setRolledD20(null);
-	}, [rolledD20, pendingInput, callTurn]);
+	}, [pendingInput, callTurn]);
 
 	const handleCancelRoll = useCallback(() => {
 		setRollPhase('idle');
 		setPendingInput('');
-		setRolledD20(null);
 	}, []);
 
 	return (
@@ -147,35 +137,22 @@ function App() {
 					</div>
 				)}
 
-				{/* Dice confirmation panel */}
-				{rollPhase !== 'idle' && (
+				{/* Dice prompt panel — shows breakpoints, single-click commits the roll */}
+				{rollPhase === 'awaiting' && (
 					<div id="dice-panel">
 						<div className="dice-panel-action">⚔️ {pendingInput}</div>
-						{rollPhase === 'awaiting' && (
-							<>
-								<div className="dice-panel-prompt">Roll your d20 attack!</div>
-								<div className="dice-panel-controls">
-									<button className="roll-btn" onClick={handleRoll}>🎲 Roll d20</button>
-									<button className="cancel-btn" onClick={handleCancelRoll}>Cancel</button>
-								</div>
-							</>
-						)}
-						{rollPhase === 'confirmed' && rolledD20 !== null && (
-							<>
-								<div className={`dice-panel-result ${rolledD20 === 20 ? 'crit' : rolledD20 === 1 ? 'fumble' : ''}`}>
-									<span className="big-roll">{rolledD20}</span>
-									{rolledD20 === 20 && <span className="roll-label">CRITICAL HIT!</span>}
-									{rolledD20 === 1 && <span className="roll-label">FUMBLE!</span>}
-									{rolledD20 > 1 && rolledD20 < 20 && (
-										<span className="roll-label">{rolledD20 >= 15 ? 'Strong roll' : rolledD20 >= 10 ? 'Decent roll' : 'Weak roll'}</span>
-									)}
-								</div>
-								<div className="dice-panel-controls">
-									<button className="confirm-btn" onClick={handleConfirmRoll}>Confirm Attack →</button>
-									<button className="cancel-btn" onClick={handleCancelRoll}>Cancel</button>
-								</div>
-							</>
-						)}
+						<div className="dice-panel-prompt">Roll a d20 to resolve this action</div>
+						<ul className="dice-legend">
+							<li><span className="tier crit">20</span> Critical hit — double damage, vivid devastation</li>
+							<li><span className="tier strong">15–19</span> Clean hit — solid success</li>
+							<li><span className="tier decent">10–14</span> Glancing — partial / costly success</li>
+							<li><span className="tier weak">2–9</span> Miss — near-miss or failure</li>
+							<li><span className="tier fumble">1</span> Fumble — catastrophic failure</li>
+						</ul>
+						<div className="dice-panel-controls">
+							<button className="roll-btn" onClick={handleRoll}>🎲 Roll d20</button>
+							<button className="cancel-btn" onClick={handleCancelRoll}>Cancel</button>
+						</div>
 					</div>
 				)}
 
