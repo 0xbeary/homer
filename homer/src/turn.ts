@@ -1,0 +1,96 @@
+/**
+ * Single-turn adapter — invoked by the Next.js API route as a subprocess.
+ * Reads { playerId, input } from process.argv[2], runs one DM turn,
+ * and writes { narrative, stateSnapshot } as JSON to stdout.
+ *
+ * input === "__start__"  → first scene-setting message
+ */
+import dotenv from "dotenv";
+import { fileURLToPath } from "url";
+import { dirname, join } from "path";
+import { HumanMessage } from "langchain";
+import { createDM } from "./agent/dm.ts";
+import { buildContext } from "./game/context.ts";
+import { getPlayer } from "./db/queries/players.ts";
+import { pool } from "./db/client.ts";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+dotenv.config({ path: join(__dirname, "../.env") });
+
+function extractText(result: unknown): string {
+  if (result && typeof result === "object" && "messages" in result) {
+    const msgs = (result as { messages: unknown[] }).messages;
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const m = msgs[i];
+      if (m && typeof m === "object" && "_getType" in m) {
+        const type = (m as { _getType: () => string })._getType();
+        if (type === "ai") {
+          const content = (m as unknown as { content: unknown }).content;
+          if (typeof content === "string") return content;
+          if (Array.isArray(content)) {
+            return content
+              .filter(
+                (c): c is { type: string; text: string } =>
+                  typeof c === "object" &&
+                  c !== null &&
+                  "type" in c &&
+                  (c as { type: unknown }).type === "text"
+              )
+              .map((c) => c.text)
+              .join("");
+          }
+        }
+      }
+    }
+  }
+  return String(result);
+}
+
+async function main() {
+  const arg = process.argv[2];
+  if (!arg) {
+    process.stderr.write("Usage: turn.ts '<json>'\n");
+    process.exit(1);
+  }
+
+  const { playerId, input } = JSON.parse(arg) as {
+    playerId: string;
+    input: string;
+  };
+
+  try {
+    const dm = createDM();
+    const ctx = await buildContext(playerId);
+    const isStart = input === "__start__";
+    const message = isStart
+      ? `${ctx}\n\nThe adventure begins. Set the scene.`
+      : `${ctx}\n\nPlayer says: ${input}`;
+
+    const result = await dm.invoke({ messages: [new HumanMessage(message)] });
+    const narrative = extractText(result);
+
+    const player = await getPlayer(playerId);
+    const stateSnapshot = player
+      ? {
+          name: player.name,
+          class: player.class,
+          hp: player.hp,
+          maxHp: player.max_hp,
+          room: player.location_room_id,
+          inventory: player.inventory,
+        }
+      : null;
+
+    process.stdout.write(JSON.stringify({ narrative, stateSnapshot }) + "\n");
+  } finally {
+    await pool.end();
+  }
+}
+
+main().catch((err) => {
+  process.stderr.write(
+    JSON.stringify({ error: err instanceof Error ? err.message : String(err) }) + "\n"
+  );
+  process.exit(1);
+});
