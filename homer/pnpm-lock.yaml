@@ -14,6 +14,9 @@ importers:
       '@langchain/core':
         specifier: ^1.1.43
         version: 1.1.43
+      '@langchain/langgraph':
+        specifier: ^1.2.9
+        version: 1.2.9(@langchain/core@1.1.43)(zod@4.4.2)
       deepagents:
         specifier: ^1.9.0
         version: 1.9.0(langsmith@0.6.0)
