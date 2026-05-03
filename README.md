@@ -1,4 +1,4 @@
-# Lorebook
+# Homer's Adventure
 
 An **adventure game template** built on **[LangChain](https://www.langchain.com/)
 [Deep Agents](https://github.com/langchain-ai/deepagents)** — an LLM Dungeon
