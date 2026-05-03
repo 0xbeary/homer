@@ -12,6 +12,7 @@ import { HumanMessage } from "langchain";
 import { createDM } from "./agent/dm.ts";
 import { buildContext } from "./game/context.ts";
 import { getPlayer } from "./db/queries/players.ts";
+import { getCreaturesInRoom } from "./db/queries/creatures.ts";
 import { pool } from "./db/client.ts";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -98,6 +99,66 @@ function extractDiceRolls(agentResult: unknown): DiceRoll[] {
   return rolls;
 }
 
+/**
+ * If a `run_combat_round` call resolved with `creature_dead`, return the
+ * creature_id that was killed (looked up via the matching AI tool_call args).
+ * Returns null if no creature died this turn.
+ */
+function extractDefeatedCreature(agentResult: unknown): string | null {
+  if (!agentResult || typeof agentResult !== "object" || !("messages" in agentResult)) {
+    return null;
+  }
+  const msgs = (agentResult as { messages: unknown[] }).messages;
+
+  // Map tool_call_id -> creature_id from AI messages with run_combat_round calls
+  const argsById = new Map<string, string>();
+  for (const m of msgs) {
+    if (!m || typeof m !== "object") continue;
+    const msg = m as Record<string, unknown>;
+    if (typeof msg["_getType"] !== "function") continue;
+    if ((msg["_getType"] as () => string)() !== "ai") continue;
+    const tcs = msg["tool_calls"];
+    if (!Array.isArray(tcs)) continue;
+    for (const tc of tcs as Array<Record<string, unknown>>) {
+      if (tc["name"] !== "run_combat_round") continue;
+      const id = tc["id"];
+      const args = tc["args"];
+      if (typeof id === "string" && args && typeof args === "object") {
+        const cid = (args as Record<string, unknown>)["creature_id"];
+        if (typeof cid === "string") argsById.set(id, cid);
+      }
+    }
+  }
+
+  for (const m of msgs) {
+    if (!m || typeof m !== "object") continue;
+    const msg = m as Record<string, unknown>;
+    if (typeof msg["_getType"] !== "function") continue;
+    if ((msg["_getType"] as () => string)() !== "tool") continue;
+
+    const content = msg["content"];
+    let text = "";
+    if (typeof content === "string") {
+      text = content;
+    } else if (Array.isArray(content)) {
+      text = content
+        .filter(
+          (c): c is { type: string; text: string } =>
+            typeof c === "object" && c !== null && (c as { type: unknown }).type === "text"
+        )
+        .map((c) => c.text)
+        .join("");
+    }
+
+    if (!/\[combat round result: creature_dead\]/.test(text)) continue;
+    const tcid = msg["tool_call_id"];
+    if (typeof tcid !== "string") continue;
+    const cid = argsById.get(tcid);
+    if (cid) return cid;
+  }
+  return null;
+}
+
 async function main() {
   const arg = process.argv[2];
   if (!arg) {
@@ -105,9 +166,10 @@ async function main() {
     process.exit(1);
   }
 
-  const { playerId, input } = JSON.parse(arg) as {
+  const { playerId, input, preRolledD20 } = JSON.parse(arg) as {
     playerId: string;
     input: string;
+    preRolledD20?: number;
   };
 
   try {
@@ -140,15 +202,45 @@ async function main() {
       }
     }
 
-    const dm = createDM();
+    const dm = createDM(typeof preRolledD20 === "number" ? [preRolledD20] : []);
     const ctx = await buildContext(playerId);
     const message = isStart
       ? `${ctx}\n\nThe adventure begins. Set the scene.`
       : `${ctx}\n\nPlayer says: ${input}`;
 
     const result = await dm.invoke({ messages: [new HumanMessage(message)] });
-    const narrative = extractText(result);
+    const rawNarrative = extractText(result);
     const diceRolls = extractDiceRolls(result);
+    const defeatedCreature = extractDefeatedCreature(result);
+
+    // Parse [ROLL_REQUEST ...] marker if Homer is asking the player to roll.
+    // Strip the marker out of the narrative the player sees.
+    const ROLL_RE = /\[ROLL_REQUEST\s+([^\]]+)\]/;
+    const rollMatch = rawNarrative.match(ROLL_RE);
+    let pendingRoll: {
+      kind: string;
+      target?: string;
+      weapon?: string;
+      dc: number;
+      description: string;
+    } | null = null;
+    if (rollMatch) {
+      const attrs = rollMatch[1];
+      const get = (k: string) => {
+        const m = attrs.match(new RegExp(`${k}\\s*=\\s*"([^"]*)"|${k}\\s*=\\s*(\\S+)`));
+        return m ? (m[1] ?? m[2]) : undefined;
+      };
+      const dcRaw = get("dc");
+      const dc = dcRaw ? parseInt(dcRaw, 10) : 11;
+      pendingRoll = {
+        kind: get("kind") ?? "check",
+        target: get("target") && get("target") !== "none" ? get("target") : undefined,
+        weapon: get("weapon"),
+        dc: Number.isFinite(dc) ? dc : 11,
+        description: get("description") ?? "Make a d20 check.",
+      };
+    }
+    const narrative = rawNarrative.replace(ROLL_RE, "").trim();
 
     const player = await getPlayer(playerId);
     const stateSnapshot = player
@@ -162,7 +254,15 @@ async function main() {
         }
       : null;
 
-    process.stdout.write(JSON.stringify({ narrative, stateSnapshot, diceRolls }) + "\n");
+    // Are there any living creatures in the player's current room? Used by the
+    // frontend music manager to choose between ambient and danger tracks.
+    let hostilesPresent = false;
+    if (player) {
+      const creatures = await getCreaturesInRoom(player.location_room_id);
+      hostilesPresent = creatures.some((c) => c.alive);
+    }
+
+    process.stdout.write(JSON.stringify({ narrative, stateSnapshot, diceRolls, pendingRoll, defeatedCreature, hostilesPresent }) + "\n");
   } finally {
     await pool.end();
   }

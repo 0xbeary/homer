@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { EventBus } from "./game/EventBus";
 import { narration } from "./narration";
+import { music } from "./music";
 
 const IMAGES = [
   "/assets/intro/intro-1.png",
@@ -109,6 +110,8 @@ export function IntroSequence({ onDone }: IntroSequenceProps) {
   const handleBegin = () => {
     if (phase !== "gate") return;
     narration.prime(); // unlocks audio for the rest of the session
+    music.prime();
+    music.set("ambient");
     setPhase("loading");
     rotationRef.current = setInterval(() => {
       setImageIndex((i) => (i + 1) % IMAGES.length);
@@ -152,7 +155,7 @@ export function IntroSequence({ onDone }: IntroSequenceProps) {
 
       {phase === "gate" && (
         <div className="intro-gate">
-          <div className="intro-title">LOREBOOK</div>
+          <div className="intro-title">HOMER&apos;S ADVENTURE</div>
           <button
             type="button"
             className="intro-begin"

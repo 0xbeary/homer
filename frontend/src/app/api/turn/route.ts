@@ -7,7 +7,7 @@ const TSX_BIN = path.join(HOMER_DIR, "node_modules", ".bin", "tsx");
 const TURN_SCRIPT = path.join(HOMER_DIR, "src", "turn.ts");
 
 export async function POST(request: Request): Promise<Response> {
-  let body: { playerId?: string; input?: string };
+  let body: { playerId?: string; input?: string; preRolledD20?: number };
   try {
     body = await request.json();
   } catch {
@@ -16,6 +16,10 @@ export async function POST(request: Request): Promise<Response> {
 
   const playerId = (body.playerId ?? "player").trim();
   const input = (body.input ?? "").trim();
+  const preRolledD20 =
+    typeof body.preRolledD20 === "number" && Number.isFinite(body.preRolledD20)
+      ? body.preRolledD20
+      : undefined;
 
   if (!input) {
     return Response.json({ error: "input is required" }, { status: 400 });
@@ -25,12 +29,14 @@ export async function POST(request: Request): Promise<Response> {
     let stdout = "";
     let stderr = "";
 
-    const child = spawn(TSX_BIN, [TURN_SCRIPT, JSON.stringify({ playerId, input })], {
-      cwd: HOMER_DIR,
-      // Inherit env so ANTHROPIC_API_KEY / DATABASE_URL set in shell are available;
-      // dotenv inside turn.ts also loads homer/.env as fallback.
-      env: process.env as NodeJS.ProcessEnv,
-    });
+    const child = spawn(
+      TSX_BIN,
+      [TURN_SCRIPT, JSON.stringify({ playerId, input, preRolledD20 })],
+      {
+        cwd: HOMER_DIR,
+        env: process.env as NodeJS.ProcessEnv,
+      },
+    );
 
     child.stdout.on("data", (chunk: Buffer) => {
       stdout += chunk.toString();
