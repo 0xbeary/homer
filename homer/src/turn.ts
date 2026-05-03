@@ -105,17 +105,30 @@ async function main() {
     process.exit(1);
   }
 
-  const { playerId, input, preRolledD20 } = JSON.parse(arg) as {
+  const { playerId, input } = JSON.parse(arg) as {
     playerId: string;
     input: string;
-    preRolledD20?: number;
   };
 
   try {
-    const preRolls = preRolledD20 !== undefined ? [preRolledD20] : [];
-    const dm = createDM(preRolls);
-    const ctx = await buildContext(playerId);
     const isStart = input === "__start__";
+
+    // On a new session (page reload), reset the world so the player isn't
+    // stuck dead. Mid-game restarts go through the restart_game tool.
+    if (isStart) {
+      await pool.query(
+        `UPDATE players
+            SET hp = max_hp,
+                location_room_id = 'entrance-hall',
+                inventory = '[]'::jsonb
+          WHERE id = $1`,
+        [playerId],
+      );
+      await pool.query(`UPDATE creatures SET hp = max_hp`);
+    }
+
+    const dm = createDM();
+    const ctx = await buildContext(playerId);
     const message = isStart
       ? `${ctx}\n\nThe adventure begins. Set the scene.`
       : `${ctx}\n\nPlayer says: ${input}`;

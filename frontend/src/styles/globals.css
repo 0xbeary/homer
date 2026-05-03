@@ -313,3 +313,35 @@ body {
     from { opacity: 0; transform: translate(-50%, -50%) scale(0.7); }
     to   { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 }
+
+/* While rolling: faster, looping wobble + jitter */
+#dice-overlay[data-locked='false'] {
+    border-color: #c8b87a;
+    box-shadow: 0 0 18px rgba(200, 184, 122, 0.35);
+}
+#dice-overlay[data-locked='false'] .dice-inner {
+    animation: dice-tumble 0.55s ease-in-out infinite;
+    transform-origin: center center;
+}
+#dice-overlay[data-locked='false'] .dice-number {
+    color: #c8b87a;
+}
+
+@keyframes dice-tumble {
+    0%   { transform: rotate(-8deg)  scale(1);    }
+    25%  { transform: rotate(6deg)   scale(1.06); }
+    50%  { transform: rotate(-4deg)  scale(0.96); }
+    75%  { transform: rotate(9deg)   scale(1.04); }
+    100% { transform: rotate(-8deg)  scale(1);    }
+}
+
+/* When the roll locks: brief flash + scale pop on the inner only */
+#dice-overlay[data-locked='true'] .dice-inner {
+    animation: dice-lock 0.5s ease-out;
+    transform-origin: center center;
+}
+@keyframes dice-lock {
+    0%   { transform: scale(1.6); filter: brightness(1.9); }
+    50%  { transform: scale(0.92); filter: brightness(1.2); }
+    100% { transform: scale(1);   filter: brightness(1); }
+}

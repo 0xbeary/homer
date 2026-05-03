@@ -3,16 +3,18 @@ export { moveTool } from "./movement.ts";
 export { hpTool } from "./hp.ts";
 export { combatTool } from "./combat.ts";
 export { inventoryTool } from "./inventory.ts";
+export { restartTool } from "./restart.ts";
 
 import { makeDiceTool } from "./dice.ts";
 import { moveTool } from "./movement.ts";
 import { hpTool } from "./hp.ts";
 import { combatTool } from "./combat.ts";
 import { inventoryTool } from "./inventory.ts";
+import { restartTool } from "./restart.ts";
 
 /** Build the tool list, optionally injecting pre-rolled d20 values from the player. */
 export function makeAllTools(preRolledD20s: number[] = []) {
-  return [makeDiceTool(preRolledD20s), moveTool, hpTool, combatTool, inventoryTool];
+  return [makeDiceTool(preRolledD20s), moveTool, hpTool, combatTool, inventoryTool, restartTool];
 }
 
 export const allTools = makeAllTools();

@@ -19,11 +19,19 @@ interface DiceRollResult {
 	isFumble: boolean;
 }
 
-// Trigger dice prompt on any combat / contested-action intent. Verb-first or keyword anywhere.
-const ATTACK_PATTERN = /\b(attack|strike|stab|slash|hit|fight|swing|swipe|slay|kill|cast|shoot|fire|throw|hurl|charge|smite|punch|kick|bash|smash|chop|impale|pierce|tackle|grapple|shove|push|sneak|hide|dodge|parry|block|disarm|intimidate|persuade|deceive|investigate|search|perceive|spot|listen)\b/i;
-const isAttackIntent = (s: string) => ATTACK_PATTERN.test(s);
+type DiceAnim =
+	| { phase: 'idle' }
+	| { phase: 'rolling'; face: number }
+	| { phase: 'locked'; roll: DiceRollResult };
 
-type RollPhase = 'idle' | 'awaiting';
+const tierLabel = (r: DiceRollResult) =>
+	r.isCrit ? 'CRITICAL!'
+		: r.isFumble ? 'FUMBLE!'
+			: r.result >= 15 ? 'STRONG'
+				: r.result >= 10 ? 'GLANCING' : 'WEAK';
+
+const outcomeOf = (r: DiceRollResult) =>
+	r.isCrit ? 'crit' : r.isFumble ? 'fumble' : 'normal';
 
 function App() {
 	const phaserRef = useRef<IRefPhaserGame | null>(null);
@@ -31,46 +39,76 @@ function App() {
 	const [loading, setLoading] = useState(false);
 	const [status, setStatus] = useState<StateSnapshot | null>(null);
 	const startedRef = useRef(false);
-	const [lastRoll, setLastRoll] = useState<DiceRollResult | null>(null);
-	const [rollPhase, setRollPhase] = useState<RollPhase>('idle');
-	const [pendingInput, setPendingInput] = useState('');
+	const [diceAnim, setDiceAnim] = useState<DiceAnim>({ phase: 'idle' });
 
-	useEffect(() => {
-		if (!lastRoll) return;
-		const t = setTimeout(() => setLastRoll(null), 3500);
-		return () => clearTimeout(t);
-	}, [lastRoll]);
+	// Animate a d20 result, then run `onDone` (used to release pending narrative).
+	const animateRoll = useCallback((roll: DiceRollResult, onDone: () => void) => {
+		const totalMs = 1600;
+		const startedAt = performance.now();
+		let lastFace = 0;
+		const nextFace = () => {
+			let n = Math.floor(Math.random() * 20) + 1;
+			if (n === lastFace) n = (n % 20) + 1;
+			lastFace = n;
+			return n;
+		};
+		setDiceAnim({ phase: 'rolling', face: nextFace() });
+		const tick = () => {
+			const elapsed = performance.now() - startedAt;
+			if (elapsed >= totalMs) {
+				setDiceAnim({ phase: 'locked', roll });
+				const tag = roll.isCrit ? ' ✦ CRITICAL HIT!' : roll.isFumble ? ' ✦ FUMBLE!' : '';
+				EventBus.emit('system-msg', `🎲 ${roll.expression} → ${roll.result}${tag}`);
+				setTimeout(() => {
+					setDiceAnim({ phase: 'idle' });
+					onDone();
+				}, 1100);
+				return;
+			}
+			setDiceAnim({ phase: 'rolling', face: nextFace() });
+			const progress = elapsed / totalMs;
+			const delay = 90 + progress * progress * 230;
+			setTimeout(tick, delay);
+		};
+		setTimeout(tick, 90);
+	}, []);
 
-	const callTurn = useCallback(async (playerInput: string, preRolledD20?: number) => {
+	const callTurn = useCallback(async (playerInput: string) => {
 		setLoading(true);
 		try {
 			const res = await fetch('/api/turn', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ playerId: 'player', input: playerInput, preRolledD20 }),
+				body: JSON.stringify({ playerId: 'player', input: playerInput }),
 			});
 			const data = await res.json();
 			if (data.error) {
 				EventBus.emit('system-msg', `Error: ${data.error}`);
-			} else {
-				if (Array.isArray(data.diceRolls)) {
-					const rolls = data.diceRolls as DiceRollResult[];
-					rolls.forEach(r => {
-						const tag = r.isCrit ? ' ✦ CRITICAL HIT!' : r.isFumble ? ' ✦ FUMBLE!' : '';
-						EventBus.emit('system-msg', `🎲 ${r.expression} → ${r.result}${tag}`);
-					});
-					const d20 = rolls.filter(r => /\bd20\b/i.test(r.expression)).pop();
-					if (d20) setLastRoll(d20);
-				}
+				return;
+			}
+
+			const rolls: DiceRollResult[] = Array.isArray(data.diceRolls) ? data.diceRolls : [];
+			// Non-d20 rolls (damage etc.) just print as text — no animation.
+			rolls
+				.filter(r => !/\bd20\b/i.test(r.expression))
+				.forEach(r => EventBus.emit('system-msg', `🎲 ${r.expression} → ${r.result}`));
+
+			const d20 = rolls.find(r => /\bd20\b/i.test(r.expression));
+			const release = () => {
 				if (data.narrative) EventBus.emit('narrative', data.narrative);
 				if (data.stateSnapshot) setStatus(data.stateSnapshot);
+			};
+			if (d20) {
+				animateRoll(d20, release);
+			} else {
+				release();
 			}
 		} catch {
 			EventBus.emit('system-msg', 'Connection error — check the server.');
 		} finally {
 			setLoading(false);
 		}
-	}, []);
+	}, [animateRoll]);
 
 	const handleSceneReady = useCallback(() => {
 		if (!startedRef.current) {
@@ -79,54 +117,55 @@ function App() {
 		}
 	}, [callTurn]);
 
-	// Step 1: user submits — if attack intent, pause for dice
 	const handleSubmit = useCallback(() => {
 		const trimmed = inputVal.trim();
-		if (!trimmed || loading || rollPhase !== 'idle') return;
-		if (isAttackIntent(trimmed)) {
-			setPendingInput(trimmed);
-			setRollPhase('awaiting');
-			setInputVal('');
-		} else {
-			EventBus.emit('system-msg', `> ${trimmed}`);
-			setInputVal('');
-			callTurn(trimmed);
+		if (!trimmed || loading) return;
+		EventBus.emit('system-msg', `> ${trimmed}`);
+		setInputVal('');
+		callTurn(trimmed);
+	}, [inputVal, loading, callTurn]);
+
+	// Safety net: auto-dismiss a stuck locked overlay.
+	useEffect(() => {
+		if (diceAnim.phase !== 'locked') return;
+		const t = setTimeout(
+			() => setDiceAnim(a => (a.phase === 'locked' ? { phase: 'idle' } : a)),
+			4000,
+		);
+		return () => clearTimeout(t);
+	}, [diceAnim]);
+
+	const overlay = (() => {
+		if (diceAnim.phase === 'rolling') {
+			return (
+				<div id="dice-overlay" data-locked="false" data-outcome="rolling">
+					<div className="dice-inner">
+						<div className="dice-label">d20</div>
+						<div className="dice-number">{diceAnim.face}</div>
+					</div>
+				</div>
+			);
 		}
-	}, [inputVal, loading, rollPhase, callTurn]);
-
-	// Step 2: roll — commits immediately, no confirm step
-	const handleRoll = useCallback(() => {
-		const result = Math.floor(Math.random() * 20) + 1;
-		const isCrit = result === 20;
-		const isFumble = result === 1;
-		const tag = isCrit ? ' ✦ CRITICAL HIT!' : isFumble ? ' ✦ FUMBLE!' : '';
-		EventBus.emit('system-msg', `> ${pendingInput}`);
-		EventBus.emit('system-msg', `🎲 1d20 → ${result}${tag}`);
-		setLastRoll({ expression: '1d20', result, isCrit, isFumble });
-		callTurn(pendingInput, result);
-		setRollPhase('idle');
-		setPendingInput('');
-	}, [pendingInput, callTurn]);
-
-	const handleCancelRoll = useCallback(() => {
-		setRollPhase('idle');
-		setPendingInput('');
-	}, []);
+		if (diceAnim.phase === 'locked') {
+			return (
+				<div id="dice-overlay" data-locked="true" data-outcome={outcomeOf(diceAnim.roll)}>
+					<div className="dice-inner">
+						<div className="dice-label">d20</div>
+						<div className="dice-number">{diceAnim.roll.result}</div>
+						<div className="dice-outcome">{tierLabel(diceAnim.roll)}</div>
+					</div>
+				</div>
+			);
+		}
+		return null;
+	})();
 
 	return (
 		<div id="app">
 			<PhaserGame ref={phaserRef} currentActiveScene={handleSceneReady} />
 			<LogView />
 
-			{/* Floating d20 result overlay (auto-dismisses) */}
-			{lastRoll && (
-				<div id="dice-overlay" data-outcome={lastRoll.isCrit ? 'crit' : lastRoll.isFumble ? 'fumble' : 'normal'}>
-					<div className="dice-label">d20</div>
-					<div className="dice-number">{lastRoll.result}</div>
-					{lastRoll.isCrit && <div className="dice-outcome">CRITICAL!</div>}
-					{lastRoll.isFumble && <div className="dice-outcome">FUMBLE!</div>}
-				</div>
-			)}
+			{overlay}
 
 			<div id="game-ui">
 				{status && (
@@ -137,36 +176,17 @@ function App() {
 					</div>
 				)}
 
-				{/* Dice prompt panel — shows breakpoints, single-click commits the roll */}
-				{rollPhase === 'awaiting' && (
-					<div id="dice-panel">
-						<div className="dice-panel-action">⚔️ {pendingInput}</div>
-						<div className="dice-panel-prompt">Roll a d20 to resolve this action</div>
-						<ul className="dice-legend">
-							<li><span className="tier crit">20</span> Critical hit — double damage, vivid devastation</li>
-							<li><span className="tier strong">15–19</span> Clean hit — solid success</li>
-							<li><span className="tier decent">10–14</span> Glancing — partial / costly success</li>
-							<li><span className="tier weak">2–9</span> Miss — near-miss or failure</li>
-							<li><span className="tier fumble">1</span> Fumble — catastrophic failure</li>
-						</ul>
-						<div className="dice-panel-controls">
-							<button className="roll-btn" onClick={handleRoll}>🎲 Roll d20</button>
-							<button className="cancel-btn" onClick={handleCancelRoll}>Cancel</button>
-						</div>
-					</div>
-				)}
-
 				<div id="input-bar">
 					<input
 						type="text"
 						value={inputVal}
 						onChange={(e) => setInputVal(e.target.value)}
 						onKeyDown={(e) => e.key === 'Enter' && handleSubmit()}
-						placeholder={loading ? 'Homer is thinking…' : rollPhase !== 'idle' ? 'Roll your dice above first…' : 'What do you do?'}
-						disabled={loading || rollPhase !== 'idle'}
+						placeholder={loading ? 'Homer is thinking…' : 'What do you do?'}
+						disabled={loading}
 						autoFocus
 					/>
-					<button onClick={handleSubmit} disabled={loading || !inputVal.trim() || rollPhase !== 'idle'}>
+					<button onClick={handleSubmit} disabled={loading || !inputVal.trim()}>
 						Send
 					</button>
 				</div>
