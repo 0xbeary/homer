@@ -166,10 +166,19 @@ async function main() {
     process.exit(1);
   }
 
-  const { playerId, input, preRolledD20 } = JSON.parse(arg) as {
+  const { playerId, input, preRolledD20, character } = JSON.parse(arg) as {
     playerId: string;
     input: string;
     preRolledD20?: number;
+    character?: {
+      name: string;
+      class: string;
+      stats?: Record<string, number>;
+      ensName?: string;
+      bio?: string;
+      race?: string;
+      background?: string;
+    };
   };
 
   try {
@@ -184,14 +193,56 @@ async function main() {
       try {
         await client.query("BEGIN");
         await client.query("SET LOCAL session_replication_role = replica");
-        await client.query(
-          `UPDATE players
-              SET hp = max_hp,
-                  location_room_id = 'entrance-hall',
-                  inventory = '[]'::jsonb
-            WHERE id = $1`,
-          [playerId],
-        );
+
+        if (character) {
+          // Apply the chosen character (from ENS subname registration) as the
+          // canonical player record. Stats keys are normalised to lowercase
+          // (STR→str, DEX→dex, …). max_hp is derived from class + CON modifier
+          // so the sheet feels meaningful in combat.
+          const rawStats = character.stats ?? {};
+          const norm: Record<string, number> = {};
+          for (const [k, v] of Object.entries(rawStats)) {
+            const num = typeof v === "number" ? v : parseInt(String(v), 10);
+            if (Number.isFinite(num)) norm[k.toLowerCase()] = num;
+          }
+          const con = norm.con ?? 10;
+          const conMod = Math.floor((con - 10) / 2);
+          const klass = character.class || "Adventurer";
+          const base: Record<string, number> = {
+            Fighter: 12,
+            Ranger: 11,
+            Cleric: 10,
+            Rogue: 9,
+            Bard: 9,
+            Wizard: 8,
+          };
+          const max_hp = Math.max(6, (base[klass] ?? 10) + conMod);
+
+          await client.query(
+            `INSERT INTO players
+               (id, name, class, hp, max_hp, stats, inventory, location_room_id, xp)
+             VALUES ($1, $2, $3, $4, $4, $5::jsonb, '[]'::jsonb, 'entrance-hall', 0)
+             ON CONFLICT (id) DO UPDATE SET
+               name = EXCLUDED.name,
+               class = EXCLUDED.class,
+               hp = EXCLUDED.max_hp,
+               max_hp = EXCLUDED.max_hp,
+               stats = EXCLUDED.stats,
+               inventory = '[]'::jsonb,
+               location_room_id = 'entrance-hall'`,
+            [playerId, character.name, klass, max_hp, JSON.stringify(norm)],
+          );
+        } else {
+          await client.query(
+            `UPDATE players
+                SET hp = max_hp,
+                    location_room_id = 'entrance-hall',
+                    inventory = '[]'::jsonb
+              WHERE id = $1`,
+            [playerId],
+          );
+        }
+
         await client.query(`UPDATE creatures SET hp = max_hp`);
         await client.query("COMMIT");
       } catch (e) {

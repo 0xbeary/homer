@@ -155,7 +155,11 @@ export function IntroSequence({ onDone }: IntroSequenceProps) {
 
       {phase === "gate" && (
         <div className="intro-gate">
-          <div className="intro-title">HOMER&apos;S ADVENTURE</div>
+          <img
+            src="/assets/logo.png"
+            alt="Homer's Adventure"
+            className="intro-logo"
+          />
           <button
             type="button"
             className="intro-begin"

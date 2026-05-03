@@ -4,6 +4,7 @@ import { EventBus } from './game/EventBus';
 import { LogView } from './LogView';
 import { IntroSequence } from './IntroSequence';
 import { DefeatSplash } from './DefeatSplash';
+import { CharacterSheet, CreatedCharacter } from './CharacterSheet';
 import { narration } from './narration';
 import { music } from './music';
 
@@ -51,8 +52,15 @@ function App() {
 	const [loading, setLoading] = useState(false);
 	const [status, setStatus] = useState<StateSnapshot | null>(null);
 	const startedRef = useRef(false);
+	const sceneReadyRef = useRef(false);
 	const [diceAnim, setDiceAnim] = useState<DiceAnim>({ phase: 'idle' });
 	const [showIntro, setShowIntro] = useState(true);
+	// Character forged via the ENS subname creation step. Until set, the intro
+	// stays gated behind the CharacterSheet panel.
+	const [character, setCharacter] = useState<CreatedCharacter | null>(null);
+	// Mirror character into a ref so callTurn (memoised once) sees the latest value.
+	const characterRef = useRef<CreatedCharacter | null>(null);
+	useEffect(() => { characterRef.current = character; }, [character]);
 	// Mirror showIntro into a ref so callTurn's closure can read the latest value
 	// without being recreated (which would break startedRef gating).
 	const introActiveRef = useRef(true);
@@ -133,11 +141,30 @@ function App() {
 		// When this turn is the resolution of a confirmed roll, the player has
 		// already seen the d20 animation — don't replay it from data.diceRolls.
 		const skipD20Anim = playerInput.startsWith('__rolled__:');
+		// Only send the character payload on the opening turn so Homer's DB row
+		// gets seeded with the chosen name/class/stats from the ENS subname.
+		const c = characterRef.current;
+		const payload: Record<string, unknown> = {
+			playerId: 'player',
+			input: playerInput,
+			preRolledD20,
+		};
+		if (playerInput === '__start__' && c) {
+			payload.character = {
+				name: c.name,
+				class: c.class,
+				stats: c.stats,
+				race: c.race,
+				background: c.background,
+				bio: c.bio,
+				ensName: c.fullName,
+			};
+		}
 		try {
 			const res = await fetch('/api/turn', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ playerId: 'player', input: playerInput, preRolledD20 }),
+				body: JSON.stringify(payload),
 			});
 			const data = await res.json();
 			if (data.error) {
@@ -208,11 +235,22 @@ function App() {
 	}, [animateRoll]);
 
 	const handleSceneReady = useCallback(() => {
-		if (!startedRef.current) {
-			startedRef.current = true;
-			callTurn('__start__');
-		}
+		sceneReadyRef.current = true;
+		maybeStart();
+		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [callTurn]);
+
+	// Fire the opening turn only once both the Phaser scene is ready AND the
+	// player has finished forging their character.
+	const maybeStart = useCallback(() => {
+		if (!sceneReadyRef.current) return;
+		if (!character) return;
+		if (startedRef.current) return;
+		startedRef.current = true;
+		callTurn('__start__');
+	}, [callTurn, character]);
+
+	useEffect(() => { maybeStart(); }, [character, maybeStart]);
 
 	const handleSubmit = useCallback(() => {
 		const trimmed = inputVal.trim();
@@ -282,7 +320,11 @@ function App() {
 			<PhaserGame ref={phaserRef} currentActiveScene={handleSceneReady} />
 			<LogView />
 
-			{showIntro && <IntroSequence onDone={() => setShowIntro(false)} />}
+			{!character && (
+				<CharacterSheet onDone={(c) => setCharacter(c)} />
+			)}
+
+			{character && showIntro && <IntroSequence onDone={() => setShowIntro(false)} />}
 
 			{defeatedCreature && (
 				<DefeatSplash

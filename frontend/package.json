@@ -30,6 +30,7 @@
   },
   "dependencies": {
     "@elevenlabs/elevenlabs-js": "^2.45.0",
+    "@thenamespace/offchain-manager": "^1.0.13",
     "next": "16.2.4",
     "phaser": "4.0.0",
     "react": "19.2.5",

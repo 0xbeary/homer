@@ -7,7 +7,20 @@ const TSX_BIN = path.join(HOMER_DIR, "node_modules", ".bin", "tsx");
 const TURN_SCRIPT = path.join(HOMER_DIR, "src", "turn.ts");
 
 export async function POST(request: Request): Promise<Response> {
-  let body: { playerId?: string; input?: string; preRolledD20?: number };
+  let body: {
+    playerId?: string;
+    input?: string;
+    preRolledD20?: number;
+    character?: {
+      name: string;
+      class: string;
+      stats?: Record<string, number>;
+      ensName?: string;
+      bio?: string;
+      race?: string;
+      background?: string;
+    };
+  };
   try {
     body = await request.json();
   } catch {
@@ -20,6 +33,7 @@ export async function POST(request: Request): Promise<Response> {
     typeof body.preRolledD20 === "number" && Number.isFinite(body.preRolledD20)
       ? body.preRolledD20
       : undefined;
+  const character = body.character;
 
   if (!input) {
     return Response.json({ error: "input is required" }, { status: 400 });
@@ -31,7 +45,7 @@ export async function POST(request: Request): Promise<Response> {
 
     const child = spawn(
       TSX_BIN,
-      [TURN_SCRIPT, JSON.stringify({ playerId, input, preRolledD20 })],
+      [TURN_SCRIPT, JSON.stringify({ playerId, input, preRolledD20, character })],
       {
         cwd: HOMER_DIR,
         env: process.env as NodeJS.ProcessEnv,
