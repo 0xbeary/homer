@@ -115,16 +115,29 @@ async function main() {
 
     // On a new session (page reload), reset the world so the player isn't
     // stuck dead. Mid-game restarts go through the restart_game tool.
+    // The adjacency trigger on players.location_room_id rejects non-adjacent
+    // moves — disable triggers for the reset transaction only.
     if (isStart) {
-      await pool.query(
-        `UPDATE players
-            SET hp = max_hp,
-                location_room_id = 'entrance-hall',
-                inventory = '[]'::jsonb
-          WHERE id = $1`,
-        [playerId],
-      );
-      await pool.query(`UPDATE creatures SET hp = max_hp`);
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("SET LOCAL session_replication_role = replica");
+        await client.query(
+          `UPDATE players
+              SET hp = max_hp,
+                  location_room_id = 'entrance-hall',
+                  inventory = '[]'::jsonb
+            WHERE id = $1`,
+          [playerId],
+        );
+        await client.query(`UPDATE creatures SET hp = max_hp`);
+        await client.query("COMMIT");
+      } catch (e) {
+        await client.query("ROLLBACK");
+        throw e;
+      } finally {
+        client.release();
+      }
     }
 
     const dm = createDM();

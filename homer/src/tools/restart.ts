@@ -12,16 +12,29 @@ import { pool } from "../db/client.ts";
  */
 export const restartTool = tool(
   async ({ player_id }) => {
-    await pool.query(
-      `UPDATE players
-          SET hp = max_hp,
-              location_room_id = 'entrance-hall',
-              inventory = '[]'::jsonb
-        WHERE id = $1`,
-      [player_id],
-    );
-    // `alive` is a generated column (hp > 0); resetting hp respawns creatures.
-    await pool.query(`UPDATE creatures SET hp = max_hp`);
+    // The adjacency trigger on players.location_room_id rejects non-adjacent
+    // moves; disable triggers for this reset transaction only.
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      await client.query(
+        `UPDATE players
+            SET hp = max_hp,
+                location_room_id = 'entrance-hall',
+                inventory = '[]'::jsonb
+          WHERE id = $1`,
+        [player_id],
+      );
+      // `alive` is a generated column (hp > 0); resetting hp respawns creatures.
+      await client.query(`UPDATE creatures SET hp = max_hp`);
+      await client.query("COMMIT");
+    } catch (e) {
+      await client.query("ROLLBACK");
+      throw e;
+    } finally {
+      client.release();
+    }
 
     return `World reset. ${player_id} is revived at the entrance-hall with full HP and empty inventory. All creatures respawned.`;
   },
