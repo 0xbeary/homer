@@ -60,16 +60,31 @@ function extractDiceRolls(agentResult: unknown): DiceRoll[] {
     return rolls;
   }
   const msgs = (agentResult as { messages: unknown[] }).messages;
+  // Match diceTool output format: "1d20: [15] = 15" or "2d6+4: [2+3]+4 = 9"
+  const DICE_RE = /^(\d+d\d+(?:[+\-]\d+)?):\s*\[.+?\]\s*=\s*(\d+)/m;
+
   for (const m of msgs) {
     if (!m || typeof m !== "object") continue;
     const msg = m as Record<string, unknown>;
     if (typeof msg["_getType"] !== "function") continue;
     if ((msg["_getType"] as () => string)() !== "tool") continue;
-    if (msg["name"] !== "roll_dice") continue;
+
+    // Content can be a string or array of content parts
     const content = msg["content"];
-    if (typeof content !== "string") continue;
-    // Format emitted by diceTool: "1d20: [15] = 15"
-    const match = content.match(/^(.+?):\s*\[.+?\]\s*=\s*(\d+)/);
+    let text = "";
+    if (typeof content === "string") {
+      text = content;
+    } else if (Array.isArray(content)) {
+      text = content
+        .filter(
+          (c): c is { type: string; text: string } =>
+            typeof c === "object" && c !== null && (c as { type: unknown }).type === "text"
+        )
+        .map((c) => c.text)
+        .join("");
+    }
+
+    const match = text.match(DICE_RE);
     if (!match) continue;
     const expr = match[1].trim();
     const total = parseInt(match[2], 10);
@@ -90,13 +105,15 @@ async function main() {
     process.exit(1);
   }
 
-  const { playerId, input } = JSON.parse(arg) as {
+  const { playerId, input, preRolledD20 } = JSON.parse(arg) as {
     playerId: string;
     input: string;
+    preRolledD20?: number;
   };
 
   try {
-    const dm = createDM();
+    const preRolls = preRolledD20 !== undefined ? [preRolledD20] : [];
+    const dm = createDM(preRolls);
     const ctx = await buildContext(playerId);
     const isStart = input === "__start__";
     const message = isStart

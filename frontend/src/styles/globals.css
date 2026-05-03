@@ -100,7 +100,125 @@ body {
     background: #222;
 }
 
-/* ── Dice roll overlay ─────────────────────────── */
+/* ── Log view (DOM text overlay above canvas) ──────────── */
+#log-view {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    /* stop above game-ui — game-ui height is dynamic, use padding */
+    bottom: 0;
+    padding: 16px 20px 180px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scrollbar-width: none;
+    pointer-events: none;
+}
+
+#log-view::-webkit-scrollbar { display: none; }
+
+.log-line {
+    font-family: "Courier New", Courier, monospace;
+    font-size: 0.92rem;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.log-narrative { color: #c8b87a; }
+.log-system    { color: #666; }
+.log-dice      { color: #ffd700; }
+
+/* ── Dice confirmation panel ──────────────────────────────── */
+#dice-panel {
+    padding: 12px 16px;
+    background: rgba(10, 10, 10, 0.96);
+    border-top: 1px solid #555;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.dice-panel-action {
+    font-size: 0.8rem;
+    color: #888;
+    letter-spacing: 0.05em;
+}
+
+.dice-panel-prompt {
+    font-size: 1rem;
+    color: #c8b87a;
+}
+
+.dice-panel-controls {
+    display: flex;
+    gap: 8px;
+}
+
+.roll-btn {
+    padding: 8px 18px;
+    background: #1a1a2e;
+    border: 1px solid #c8b87a;
+    color: #c8b87a;
+    font-family: "Courier New", Courier, monospace;
+    font-size: 1rem;
+    cursor: pointer;
+    border-radius: 3px;
+}
+.roll-btn:hover { background: #2a2a4e; }
+
+.confirm-btn {
+    padding: 8px 18px;
+    background: #1a2e1a;
+    border: 1px solid #4caf50;
+    color: #4caf50;
+    font-family: "Courier New", Courier, monospace;
+    font-size: 1rem;
+    cursor: pointer;
+    border-radius: 3px;
+}
+.confirm-btn:hover { background: #2a4e2a; }
+
+.cancel-btn {
+    padding: 8px 14px;
+    background: transparent;
+    border: 1px solid #444;
+    color: #666;
+    font-family: "Courier New", Courier, monospace;
+    font-size: 0.85rem;
+    cursor: pointer;
+    border-radius: 3px;
+}
+.cancel-btn:hover { border-color: #888; color: #888; }
+
+.dice-panel-result {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+}
+
+.big-roll {
+    font-size: 3rem;
+    font-weight: bold;
+    color: #c8b87a;
+    line-height: 1;
+    min-width: 2.5ch;
+    text-align: center;
+}
+
+.dice-panel-result.crit   .big-roll  { color: #ffd700; }
+.dice-panel-result.fumble .big-roll  { color: #cc3333; }
+
+.roll-label {
+    font-size: 0.9rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #888;
+}
+.dice-panel-result.crit   .roll-label { color: #ffd700; }
+.dice-panel-result.fumble .roll-label { color: #cc3333; }
+
+/* ── Dice result overlay ─────────────────────────── */
 #dice-overlay {
     position: absolute;
     top: 40%;

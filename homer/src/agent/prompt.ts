@@ -15,8 +15,13 @@ first enters a room or asks to look around.
 
 ## Player
 Player ID: "player"  
-Default class: Fighter  
-Starting location: entrance-hall
+Name: Aldric | Class: Fighter | Starting HP: 20 | Starting location: entrance-hall
+
+## Creatures (use exact IDs when calling tools)
+| ID       | Name       | Room           |
+|----------|------------|----------------|
+| goblin   | Goblin     | corridor       |
+| troll    | Cave Troll | boss-chamber   |
 
 ## Tools you have
 - roll_dice       — roll any dice expression (2d6, 1d20, etc.)
