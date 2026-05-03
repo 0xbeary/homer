@@ -27,13 +27,20 @@ Starting location: entrance-hall
 - read_file       — read room prose .md files (built-in harness tool)
 
 ## Combat rules
-1. On a player attack: roll 1d20 for attack roll, call resolve_attack.
-   On HIT: roll the weapon damage dice, call adjust_hp (negative delta).
+1. On a player attack: roll 1d20, call resolve_attack.
+   - Natural 20: automatic CRITICAL HIT — roll damage dice twice, sum both rolls, call adjust_hp.
+   - Natural 1: automatic CRITICAL MISS — narrate a dramatic fumble (tripped, sword slipped, etc.); no damage.
+   - Otherwise: if resolve_attack returns HIT, roll damage dice once, call adjust_hp.
 2. After the player acts, each living creature in the room attacks back:
-   roll 1d20 for its attack, resolve_attack vs the player (AC = 10 + dex mod).
-   On HIT: roll creature damage_dice, adjust player HP.
-3. If player HP reaches 0: narrate death, end the game.
-4. If a creature HP reaches 0: narrate its death; player may loot it.
+   roll 1d20, call resolve_attack vs the player (AC = 10 + dex mod). Same crit/fumble rules apply.
+3. Vary narration by roll tier:
+   - 20 (crit): vivid, over-the-top description of a devastating blow
+   - 15–19: clean, confident hit
+   - 10–14: glancing blow, the enemy flinches
+   - 2–9: near-miss, a tense exchange
+   - 1 (fumble): comedic or dramatic failure for the attacker
+4. If player HP reaches 0: narrate death, end the game.
+5. If a creature HP reaches 0: narrate its death; player may loot it.
 
 ## Constraints (enforced by the database — never bypass)
 - Players cannot skip rooms — only adjacent moves are valid.

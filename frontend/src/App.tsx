@@ -1,4 +1,4 @@
-import { useRef, useState, useCallback } from 'react';
+import { useRef, useState, useCallback, useEffect } from 'react';
 import { IRefPhaserGame, PhaserGame } from './PhaserGame';
 import { EventBus } from './game/EventBus';
 
@@ -11,12 +11,26 @@ interface StateSnapshot {
 	inventory: Array<{ name: string; quantity: number }>;
 }
 
+interface DiceRollResult {
+	expression: string;
+	result: number;
+	isCrit: boolean;
+	isFumble: boolean;
+}
+
 function App() {
 	const phaserRef = useRef<IRefPhaserGame | null>(null);
 	const [inputVal, setInputVal] = useState('');
 	const [loading, setLoading] = useState(false);
 	const [status, setStatus] = useState<StateSnapshot | null>(null);
 	const startedRef = useRef(false);
+	const [lastRoll, setLastRoll] = useState<DiceRollResult | null>(null);
+
+	useEffect(() => {
+		if (!lastRoll) return;
+		const t = setTimeout(() => setLastRoll(null), 3000);
+		return () => clearTimeout(t);
+	}, [lastRoll]);
 
 	const callTurn = useCallback(async (playerInput: string) => {
 		setLoading(true);
@@ -32,6 +46,12 @@ function App() {
 			} else {
 				if (data.narrative) EventBus.emit('narrative', data.narrative);
 				if (data.stateSnapshot) setStatus(data.stateSnapshot);
+				if (Array.isArray(data.diceRolls)) {
+					const d20 = (data.diceRolls as DiceRollResult[])
+						.filter(r => /\bd20\b/i.test(r.expression))
+						.pop();
+					if (d20) setLastRoll(d20);
+				}
 			}
 		} catch {
 			EventBus.emit('system-msg', 'Connection error — check the server.');
@@ -58,6 +78,14 @@ function App() {
 	return (
 		<div id="app">
 			<PhaserGame ref={phaserRef} currentActiveScene={handleSceneReady} />
+			{lastRoll && (
+				<div id="dice-overlay" data-outcome={lastRoll.isCrit ? 'crit' : lastRoll.isFumble ? 'fumble' : 'normal'}>
+					<div className="dice-label">d20</div>
+					<div className="dice-number">{lastRoll.result}</div>
+					{lastRoll.isCrit && <div className="dice-outcome">CRITICAL!</div>}
+					{lastRoll.isFumble && <div className="dice-outcome">FUMBLE!</div>}
+				</div>
+			)}
 			<div id="game-ui">
 				{status && (
 					<div id="status-bar">

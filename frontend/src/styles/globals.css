@@ -99,3 +99,66 @@ body {
 #input-bar button:not(:disabled):hover {
     background: #222;
 }
+
+/* ── Dice roll overlay ─────────────────────────── */
+#dice-overlay {
+    position: absolute;
+    top: 40%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: 20;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.88);
+    border: 2px solid #444;
+    border-radius: 8px;
+    padding: 20px 36px;
+    pointer-events: none;
+    animation: dice-appear 0.25s ease-out;
+}
+
+#dice-overlay[data-outcome='crit'] {
+    border-color: #ffd700;
+    box-shadow: 0 0 24px rgba(255, 215, 0, 0.5);
+}
+
+#dice-overlay[data-outcome='fumble'] {
+    border-color: #cc3333;
+    box-shadow: 0 0 24px rgba(204, 51, 51, 0.5);
+}
+
+.dice-label {
+    font-size: 0.75rem;
+    color: #666;
+    letter-spacing: 0.25em;
+    text-transform: uppercase;
+    margin-bottom: 4px;
+}
+
+.dice-number {
+    font-size: 4.5rem;
+    font-weight: bold;
+    line-height: 1;
+    color: #c8b87a;
+}
+
+#dice-overlay[data-outcome='crit'] .dice-number  { color: #ffd700; }
+#dice-overlay[data-outcome='fumble'] .dice-number { color: #cc3333; }
+
+.dice-outcome {
+    margin-top: 6px;
+    font-size: 0.8rem;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: #c8b87a;
+}
+
+#dice-overlay[data-outcome='crit']   .dice-outcome { color: #ffd700; }
+#dice-overlay[data-outcome='fumble'] .dice-outcome { color: #cc3333; }
+
+@keyframes dice-appear {
+    from { opacity: 0; transform: translate(-50%, -50%) scale(0.7); }
+    to   { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}

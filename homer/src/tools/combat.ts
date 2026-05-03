@@ -52,12 +52,20 @@ export const combatTool = tool(
       return `Attacker is in ${ar?.name ?? attackerRoom} but defender is in ${dr?.name ?? defenderRoom} — they must be in the same room to fight.`;
     }
 
-    const hits = attack_roll >= defenderAc;
+    const isCrit = attack_roll === 20;
+    const isFumble = attack_roll === 1;
+    const hits = isCrit || (!isFumble && attack_roll >= defenderAc);
+
+    if (isCrit) {
+      return `Attack roll ${attack_roll} vs AC ${defenderAc} — CRITICAL HIT (natural 20)! Roll damage dice TWICE, sum both totals, then call adjust_hp.`;
+    }
+    if (isFumble) {
+      return `Attack roll ${attack_roll} — CRITICAL MISS (natural 1). Attack automatically fails regardless of AC. Narrate a fumble for the attacker.`;
+    }
     if (hits) {
       return `Attack roll ${attack_roll} vs AC ${defenderAc} — HIT. Use roll_dice then adjust_hp to apply damage.`;
-    } else {
-      return `Attack roll ${attack_roll} vs AC ${defenderAc} — MISS.`;
     }
+    return `Attack roll ${attack_roll} vs AC ${defenderAc} — MISS.`;
   },
   {
     name: "resolve_attack",

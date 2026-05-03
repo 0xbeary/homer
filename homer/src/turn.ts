@@ -47,6 +47,42 @@ function extractText(result: unknown): string {
   return String(result);
 }
 
+interface DiceRoll {
+  expression: string;
+  result: number;
+  isCrit: boolean;
+  isFumble: boolean;
+}
+
+function extractDiceRolls(agentResult: unknown): DiceRoll[] {
+  const rolls: DiceRoll[] = [];
+  if (!agentResult || typeof agentResult !== "object" || !("messages" in agentResult)) {
+    return rolls;
+  }
+  const msgs = (agentResult as { messages: unknown[] }).messages;
+  for (const m of msgs) {
+    if (!m || typeof m !== "object") continue;
+    const msg = m as Record<string, unknown>;
+    if (typeof msg["_getType"] !== "function") continue;
+    if ((msg["_getType"] as () => string)() !== "tool") continue;
+    if (msg["name"] !== "roll_dice") continue;
+    const content = msg["content"];
+    if (typeof content !== "string") continue;
+    // Format emitted by diceTool: "1d20: [15] = 15"
+    const match = content.match(/^(.+?):\s*\[.+?\]\s*=\s*(\d+)/);
+    if (!match) continue;
+    const expr = match[1].trim();
+    const total = parseInt(match[2], 10);
+    rolls.push({
+      expression: expr,
+      result: total,
+      isCrit: /\bd20\b/i.test(expr) && total === 20,
+      isFumble: /\bd20\b/i.test(expr) && total === 1,
+    });
+  }
+  return rolls;
+}
+
 async function main() {
   const arg = process.argv[2];
   if (!arg) {
@@ -69,6 +105,7 @@ async function main() {
 
     const result = await dm.invoke({ messages: [new HumanMessage(message)] });
     const narrative = extractText(result);
+    const diceRolls = extractDiceRolls(result);
 
     const player = await getPlayer(playerId);
     const stateSnapshot = player
@@ -82,7 +119,7 @@ async function main() {
         }
       : null;
 
-    process.stdout.write(JSON.stringify({ narrative, stateSnapshot }) + "\n");
+    process.stdout.write(JSON.stringify({ narrative, stateSnapshot, diceRolls }) + "\n");
   } finally {
     await pool.end();
   }
