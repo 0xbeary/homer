@@ -2,6 +2,7 @@ import { useRef, useState, useCallback, useEffect } from 'react';
 import { IRefPhaserGame, PhaserGame } from './PhaserGame';
 import { EventBus } from './game/EventBus';
 import { LogView } from './LogView';
+import { IntroSequence } from './IntroSequence';
 
 interface StateSnapshot {
 	name: string;
@@ -40,6 +41,7 @@ function App() {
 	const [status, setStatus] = useState<StateSnapshot | null>(null);
 	const startedRef = useRef(false);
 	const [diceAnim, setDiceAnim] = useState<DiceAnim>({ phase: 'idle' });
+	const [showIntro, setShowIntro] = useState(true);
 
 	// Animate a d20 result, then run `onDone` (used to release pending narrative).
 	const animateRoll = useCallback((roll: DiceRollResult, onDone: () => void) => {
@@ -165,9 +167,17 @@ function App() {
 			<PhaserGame ref={phaserRef} currentActiveScene={handleSceneReady} />
 			<LogView />
 
+			{showIntro && <IntroSequence onDone={() => setShowIntro(false)} />}
+
 			{overlay}
 
 			<div id="game-ui">
+				{loading && !showIntro && (
+					<div id="thinking-pill">
+						<div className="intro-thinking-spinner" />
+						<span>Homer is thinking…</span>
+					</div>
+				)}
 				{status && (
 					<div id="status-bar">
 						<span>{status.name} ({status.class})</span>

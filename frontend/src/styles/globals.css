@@ -345,3 +345,218 @@ body {
     50%  { transform: scale(0.92); filter: brightness(1.2); }
     100% { transform: scale(1);   filter: brightness(1); }
 }
+
+/* ── Intro sequence (3 crossfading images + TTS narration) ─────────── */
+#intro-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 50;
+    background: #000;
+    overflow: hidden;
+    cursor: pointer;
+    transition: opacity 0.85s ease-in-out;
+    opacity: 1;
+}
+
+#intro-overlay[data-phase='ending'] {
+    opacity: 0;
+    pointer-events: none;
+}
+
+.intro-image {
+    position: absolute;
+    inset: 0;
+    background-size: cover;
+    background-position: center;
+    opacity: 0;
+    transition: opacity 1.4s ease-in-out, transform 6s ease-out;
+    transform: scale(1.04);
+}
+
+.intro-image[data-active='true'] {
+    opacity: 1;
+    transform: scale(1.10);
+    animation: intro-kenburns 6s ease-out forwards;
+}
+
+@keyframes intro-kenburns {
+    from { transform: scale(1.04); }
+    to   { transform: scale(1.12); }
+}
+
+.intro-vignette {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(
+        ellipse at center,
+        rgba(0,0,0,0) 40%,
+        rgba(0,0,0,0.55) 80%,
+        rgba(0,0,0,0.85) 100%
+    );
+}
+
+.intro-skip-hint {
+    position: absolute;
+    bottom: 18px;
+    right: 22px;
+    font-family: "Courier New", Courier, monospace;
+    font-size: 0.78rem;
+    color: rgba(200, 184, 122, 0.55);
+    letter-spacing: 0.08em;
+    pointer-events: none;
+    text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+}
+
+.intro-gate {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 22px;
+    background: rgba(0,0,0,0.55);
+    z-index: 2;
+    text-align: center;
+    padding: 0 20px;
+}
+
+.intro-title {
+    font-family: "Courier New", Courier, monospace;
+    font-size: 2.6rem;
+    letter-spacing: 0.35em;
+    color: #c8b87a;
+    text-shadow: 0 2px 12px rgba(0,0,0,0.9), 0 0 24px rgba(200,184,122,0.25);
+}
+
+.intro-begin {
+    padding: 14px 32px;
+    background: rgba(20, 16, 8, 0.85);
+    border: 1px solid #c8b87a;
+    color: #c8b87a;
+    font-family: "Courier New", Courier, monospace;
+    font-size: 1.1rem;
+    letter-spacing: 0.1em;
+    cursor: pointer;
+    border-radius: 3px;
+    transition: background 0.2s, transform 0.2s;
+}
+
+.intro-begin:hover {
+    background: rgba(60, 48, 24, 0.9);
+    transform: scale(1.04);
+}
+
+.intro-gate-hint {
+    font-family: "Courier New", Courier, monospace;
+    font-size: 0.8rem;
+    color: rgba(200, 184, 122, 0.55);
+    letter-spacing: 0.08em;
+}
+
+/* ── Top-right Gothic narrative panel (synced to audio playback) ─── */
+.intro-narrative {
+    position: absolute;
+    top: 28px;
+    right: 28px;
+    max-width: min(46ch, 42vw);
+    padding: 22px 26px;
+    background: linear-gradient(
+        135deg,
+        rgba(10, 8, 4, 0.78) 0%,
+        rgba(20, 14, 6, 0.66) 100%
+    );
+    border: 1px solid rgba(200, 184, 122, 0.28);
+    border-radius: 4px;
+    box-shadow: 0 6px 32px rgba(0,0,0,0.55), inset 0 0 24px rgba(0,0,0,0.4);
+    color: #f1e0a0;
+    font-family: var(--font-gothic), "Cinzel", "Cormorant Garamond", Georgia, serif;
+    font-size: 1.05rem;
+    line-height: 1.55;
+    letter-spacing: 0.02em;
+    text-shadow: 0 1px 4px rgba(0,0,0,0.85), 0 0 18px rgba(241,224,160,0.12);
+    opacity: 0;
+    transform: translateY(-8px);
+    transition: opacity 1.2s ease-in-out, transform 1.2s ease-out;
+    pointer-events: none;
+    z-index: 3;
+}
+
+.intro-narrative[data-visible='true'] {
+    opacity: 1;
+    transform: translateY(0);
+}
+
+.intro-narrative::first-letter {
+    font-family: var(--font-blackletter), "UnifrakturMaguntia", serif;
+    font-size: 2.4em;
+    line-height: 0.9;
+    float: left;
+    padding: 4px 10px 0 0;
+    color: #ffd680;
+    text-shadow: 0 0 12px rgba(255,214,128,0.35);
+}
+
+/* ── Thinking spinner (intro + in-game) ─────────────────────────── */
+.intro-thinking {
+    position: absolute;
+    top: 36px;
+    right: 36px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 16px;
+    background: rgba(10, 8, 4, 0.7);
+    border: 1px solid rgba(200, 184, 122, 0.25);
+    border-radius: 999px;
+    color: #c8b87a;
+    font-family: var(--font-gothic), Georgia, serif;
+    font-size: 0.92rem;
+    letter-spacing: 0.06em;
+    z-index: 4;
+    pointer-events: none;
+    animation: intro-thinking-pulse 2.4s ease-in-out infinite;
+}
+
+.intro-thinking-text {
+    font-style: italic;
+}
+
+.intro-thinking-spinner {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    border: 2px solid rgba(200, 184, 122, 0.25);
+    border-top-color: #c8b87a;
+    animation: intro-spin 0.9s linear infinite;
+}
+
+@keyframes intro-spin {
+    to { transform: rotate(360deg); }
+}
+
+@keyframes intro-thinking-pulse {
+    0%, 100% { opacity: 0.85; }
+    50%      { opacity: 1; }
+}
+
+/* ── In-game thinking pill (above input bar) ─────────────────────── */
+#thinking-pill {
+    align-self: flex-start;
+    margin: 0 0 8px 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    background: rgba(10, 8, 4, 0.85);
+    border: 1px solid rgba(200, 184, 122, 0.3);
+    border-radius: 999px;
+    color: #c8b87a;
+    font-family: var(--font-gothic), Georgia, serif;
+    font-size: 0.85rem;
+    letter-spacing: 0.05em;
+    font-style: italic;
+    animation: intro-thinking-pulse 2.4s ease-in-out infinite;
+    pointer-events: none;
+}
