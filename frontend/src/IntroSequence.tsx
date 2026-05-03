@@ -1,16 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { EventBus } from "./game/EventBus";
+import { narration } from "./narration";
 
 const IMAGES = [
   "/assets/intro/intro-1.png",
   "/assets/intro/intro-2.png",
   "/assets/intro/intro-3.png",
 ];
-
-// 1-frame silent MP3 — used to "prime" an Audio element during a user gesture
-// so subsequent .play() calls after async work aren't blocked by autoplay policy.
-const SILENT_MP3 =
-  "data:audio/mp3;base64,SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjU4Ljc2LjEwMAAAAAAAAAAAAAAA//tQwAAAAAAAAAAAAAAAAAAAAAAASW5mbwAAAA8AAAACAAACcQCAgICAgICAgICAgICAgICAgICAgICAgICAgICAgP////////////////////////////////8AAAAATGF2YzU4LjEzAAAAAAAAAAAAAAAAJAAAAAAAAAAAAnG2cZJ8AAAAAAAAAAAAAAAAAAAA//sQxAADwAABpAAAACAAADSAAAAETEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV";
 
 interface IntroSequenceProps {
   onDone: () => void;
@@ -19,10 +15,12 @@ interface IntroSequenceProps {
 type Phase = "gate" | "loading" | "playing" | "ending";
 
 /**
- * Full-screen intro overlay with a "Click to Begin" gate (needed for autoplay
- * policy), three crossfading images, ElevenLabs narration, and a Gothic-style
- * narrative panel that fades in top-right *exactly when the audio actually
- * starts playing* (synced via the audio element's `playing` event).
+ * Full-screen intro overlay with a "Click to Begin" gate (autoplay policy),
+ * three crossfading images, ElevenLabs narration via the shared narration
+ * player, and a Gothic narrative panel that fades in synced to audio start.
+ *
+ * Skipping the overlay (click / Esc / Space) does NOT stop the narration —
+ * the shared player keeps speaking even after the overlay unmounts.
  */
 export function IntroSequence({ onDone }: IntroSequenceProps) {
   const [imageIndex, setImageIndex] = useState(0);
@@ -30,38 +28,23 @@ export function IntroSequence({ onDone }: IntroSequenceProps) {
   const [narrative, setNarrative] = useState<string | null>(null);
   const [textVisible, setTextVisible] = useState(false);
 
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const startedFetchRef = useRef(false);
+  const startedSpeakRef = useRef(false);
   const rotationRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const fallbackRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const phaseRef = useRef<Phase>(phase);
   phaseRef.current = phase;
-
-  const cleanup = () => {
-    if (rotationRef.current) clearInterval(rotationRef.current);
-    if (fallbackRef.current) clearTimeout(fallbackRef.current);
-    rotationRef.current = null;
-    fallbackRef.current = null;
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.removeAttribute("src");
-      audioRef.current.load();
-      audioRef.current = null;
-    }
-  };
 
   const finish = () => {
     if (phaseRef.current === "ending") return;
     setPhase("ending");
     setTimeout(() => {
-      cleanup();
+      if (rotationRef.current) clearInterval(rotationRef.current);
+      rotationRef.current = null;
       onDone();
     }, 850);
   };
 
   // Always listen for the first narrative — it might arrive before the user
-  // even clicks Begin (the API request is fired from App as soon as the scene
-  // is ready). We just stash the text; rendering is gated on the audio event.
+  // clicks Begin (App fires the __start__ turn as soon as the scene mounts).
   useEffect(() => {
     const onNarrative = (text: string) => {
       setNarrative((prev) => prev ?? text);
@@ -72,69 +55,45 @@ export function IntroSequence({ onDone }: IntroSequenceProps) {
     };
   }, []);
 
-  // Once we've entered "loading"/"playing" AND have narrative text + a primed
-  // audio element, fetch TTS and play it. Reveal the text only when the audio
-  // actually starts playing.
+  // Subscribe to narration playback events: reveal text on playing, dismiss
+  // when audio ends. (Skip dismisses without stopping the audio.)
   useEffect(() => {
-    if (phase !== "loading") return undefined;
-    if (!narrative) return undefined;
-    if (startedFetchRef.current) return undefined;
-    startedFetchRef.current = true;
-
-    let cancelled = false;
-    (async () => {
-      try {
-        const res = await fetch("/api/tts", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: narrative }),
-        });
-        if (!res.ok) throw new Error(`TTS ${res.status}`);
-        const blob = await res.blob();
-        if (cancelled) return;
-        const url = URL.createObjectURL(blob);
-
-        const audio = audioRef.current;
-        if (!audio) return;
-
-        // Reveal & switch to "playing" only once the browser actually starts.
-        const onPlaying = () => {
-          setPhase("playing");
-          setTextVisible(true);
-        };
-        audio.addEventListener("playing", onPlaying, { once: true });
-        audio.addEventListener("ended", finish, { once: true });
-        audio.addEventListener("error", finish, { once: true });
-
-        // Long fallback in case `ended` never fires.
-        fallbackRef.current = setTimeout(finish, 90_000);
-
-        audio.src = url;
-        await audio.play().catch(() => {
-          if (fallbackRef.current) clearTimeout(fallbackRef.current);
-          // Still reveal text + advance so user sees something
-          setPhase("playing");
-          setTextVisible(true);
-          fallbackRef.current = setTimeout(finish, 9000);
-        });
-      } catch {
-        if (cancelled) return;
+    const offPlaying = narration.on("playing", () => {
+      if (phaseRef.current === "loading") {
         setPhase("playing");
         setTextVisible(true);
-        fallbackRef.current = setTimeout(finish, 9000);
       }
-    })();
-
+    });
+    const offEnded = narration.on("ended", () => {
+      // Only auto-dismiss the overlay on the *intro* track ending. Once the
+      // overlay is gone (phase === ending or after onDone) this is a no-op.
+      finish();
+    });
+    const offError = narration.on("error", () => {
+      // If TTS fails, still reveal the text and dismiss after a beat.
+      if (phaseRef.current === "loading" || phaseRef.current === "playing") {
+        setTextVisible(true);
+        setTimeout(finish, 4000);
+      }
+    });
     return () => {
-      cancelled = true;
+      offPlaying();
+      offEnded();
+      offError();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Once we're loading and have narrative text, kick off speak().
+  useEffect(() => {
+    if (phase !== "loading") return;
+    if (!narrative) return;
+    if (startedSpeakRef.current) return;
+    startedSpeakRef.current = true;
+    void narration.speak(narrative);
   }, [phase, narrative]);
 
-  // Cleanup on unmount.
-  useEffect(() => () => cleanup(), []);
-
-  // Esc/Space skip — only after the user has begun.
+  // Esc/Space to skip — only after the user has begun.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const p = phaseRef.current;
@@ -147,16 +106,9 @@ export function IntroSequence({ onDone }: IntroSequenceProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Begin: prime audio synchronously inside the user gesture.
   const handleBegin = () => {
     if (phase !== "gate") return;
-    const audio = new Audio(SILENT_MP3);
-    audio.preload = "auto";
-    audio.play().catch(() => {
-      /* primed regardless */
-    });
-    audioRef.current = audio;
-
+    narration.prime(); // unlocks audio for the rest of the session
     setPhase("loading");
     rotationRef.current = setInterval(() => {
       setImageIndex((i) => (i + 1) % IMAGES.length);
@@ -185,14 +137,12 @@ export function IntroSequence({ onDone }: IntroSequenceProps) {
       ))}
       <div className="intro-vignette" />
 
-      {/* Top-right narrative panel (Gothic) — fades in when audio starts. */}
       {(phase === "loading" || phase === "playing") && (
         <div className="intro-narrative" data-visible={textVisible}>
           {narrative}
         </div>
       )}
 
-      {/* Thinking spinner while awaiting narrative or TTS. */}
       {phase === "loading" && (
         <div className="intro-thinking">
           <div className="intro-thinking-spinner" />

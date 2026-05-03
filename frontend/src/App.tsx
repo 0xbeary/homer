@@ -3,6 +3,7 @@ import { IRefPhaserGame, PhaserGame } from './PhaserGame';
 import { EventBus } from './game/EventBus';
 import { LogView } from './LogView';
 import { IntroSequence } from './IntroSequence';
+import { narration } from './narration';
 
 interface StateSnapshot {
 	name: string;
@@ -42,6 +43,10 @@ function App() {
 	const startedRef = useRef(false);
 	const [diceAnim, setDiceAnim] = useState<DiceAnim>({ phase: 'idle' });
 	const [showIntro, setShowIntro] = useState(true);
+	// Mirror showIntro into a ref so callTurn's closure can read the latest value
+	// without being recreated (which would break startedRef gating).
+	const introActiveRef = useRef(true);
+	useEffect(() => { introActiveRef.current = showIntro; }, [showIntro]);
 
 	// Animate a d20 result, then run `onDone` (used to release pending narrative).
 	const animateRoll = useCallback((roll: DiceRollResult, onDone: () => void) => {
@@ -97,7 +102,21 @@ function App() {
 
 			const d20 = rolls.find(r => /\bd20\b/i.test(r.expression));
 			const release = () => {
-				if (data.narrative) EventBus.emit('narrative', data.narrative);
+				if (data.narrative) {
+					if (introActiveRef.current) {
+						// Intro: hand the text to IntroSequence; it speaks it itself
+						// and reveals the panel synced to audio playback. We also
+						// emit to the LogView so the line is recorded once playing.
+						EventBus.emit('narrative', data.narrative);
+					} else {
+						// Gameplay: speak first, append to log only when audio starts
+						// so the on-screen text appears in lockstep with Homer's voice.
+						const text = data.narrative as string;
+						void narration.speak(text, () => {
+							EventBus.emit('narrative', text);
+						});
+					}
+				}
 				if (data.stateSnapshot) setStatus(data.stateSnapshot);
 			};
 			if (d20) {
